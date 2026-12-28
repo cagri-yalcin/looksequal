@@ -1,0 +1,11 @@
+{
+  "name": "looksequal",
+  "version": "0.1.0",
+  "description": "Is the text that is stored equal to the value that was sent? MySQL and PHP say yes more often than you think.",
+  "type": "module",
+  "bin": { "looksequal": "bin/looksequal.mjs" },
+  "files": ["bin", "site/equal.js"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}

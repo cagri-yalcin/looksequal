@@ -1,0 +1,134 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test
+      - name: Install it the way a user does
+        shell: bash
+        run: |
+          npm pack --silent
+          npm install --global --ignore-scripts ./looksequal-*.tgz
+          looksequal --help
+
+  real:
+    name: real programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "1"
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h127.0.0.1" --health-interval 5s --health-retries 30
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+        ports: ["3307:3306"]
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser -s "$USER"
+          for port in 3306 3307; do mysql -uroot -h127.0.0.1 -P$port -Ne "select version()"; done
+          psql -Atc "select version()"
+          python3 --version; php --version | head -1; ruby --version; node --version; sqlite3 --version
+      - name: Random texts and values, new ones on every push
+        run: node bench/engine.mjs 20000 "$GITHUB_RUN_NUMBER"
+      - name: PHP 7
+        run: |
+          for v in 7.4 7.0; do
+            PHP="docker run -i --rm -v ./bench/programs:/w php:$v-cli php /w/equal.php" node bench/engine.mjs 20000 "$GITHUB_RUN_NUMBER" php
+          done
+      - name: What the drivers of databases do with a number
+        run: |
+          npm install --no-save --ignore-scripts --prefix build/drivers mysql2 mysql
+          python3 -m venv build/py && build/py/bin/pip install -q pymysql cryptography
+          for port in 3306 3307; do mysql -uroot -h127.0.0.1 -P$port -e "create database drivers; create table drivers.t (token varchar(50)); insert into drivers.t values ('9f3a')"; done
+          NODE_PATH=build/drivers/node_modules node bench/programs/drivers.cjs
+          build/py/bin/python bench/programs/drivers.py
+          php bench/programs/drivers.php
+    env:
+      PGDATABASE: postgres
+
+  page:
+    name: the page in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: |
+          python -m pip install playwright
+          playwright install chromium
+          npm install --no-save --ignore-scripts --prefix build/axe axe-core@4.14.1
+      - run: python bench/check_page.py build/axe/node_modules/axe-core/axe.min.js
+
+  publish:
+    name: publish the page
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test, real, page, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      # Without this, GitHub twice did not find what had just been uploaded.
+      - run: sleep 20
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  lint:
+    name: lint and workflow security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+      - uses: cagri-yalcin/ciwarden@fc569a402a91c581f3125369964da242d0bb0397 # v0.1.0

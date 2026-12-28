@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LooksEqual: is 9f3a the same as 9?</title>
+<meta name="description" content="A token is stored as text, and somebody sends a number. MySQL, MariaDB and PHP 7 take 9f3a for 9 and abc for 0. See who takes what for equal.">
+<meta property="og:title" content="The token is 9f3a. For MySQL, 9 is close enough.">
+<meta property="og:description" content="See which programs take a stored text for equal to a number, true or null.">
+<meta property="og:image" content="https://cagri-yalcin.github.io/looksequal/card.png">
+<meta property="og:url" content="https://cagri-yalcin.github.io/looksequal/">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M0 0h16v16H0z' fill='%23c9301c'/%3E%3Cpath d='M2 4h12v3H2zM2 9h7v3H2z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/sora.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>The token is 9f3a. For MySQL, 9 is close enough.</h1>
+  <p class="lead">A secret is stored as text. If a number comes in, some programs turn the text into a number first, and only the front of it counts. Then 9f3a is 9, and every token that begins with a letter is 0.</p>
+</header>
+<main>
+  <form id="ask">
+    <div><label for="stored">Stored, always a text</label><input id="stored" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
+    <span aria-hidden="true">=</span>
+    <div><label for="sent">Sent <span>(as in JSON: 9, "9", true, null)</span></label><input id="sent" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
+    <p class="try">Or try
+      <button type="button" data-a="c81e728d" data-b="0">any letter and 0</button>
+      <button type="button" data-a="0e12345" data-b="&quot;0e99999&quot;">two texts with 0e</button>
+      <button type="button" data-a="abc" data-b="true">abc and true</button>
+      <button type="button" data-a="1234" data-b="&quot; 1234.0&quot;">1234 and " 1234.0"</button>
+      <button type="button" data-a="" data-b="null">nothing and null</button>
+    </p>
+  </form>
+  <section class="first" aria-labelledby="answer">
+    <h2 id="answer" aria-live="polite"></h2>
+    <p id="why"></p>
+  </section>
+  <div id="found"></div>
+  <noscript><p>This page works the answer out in your browser and needs JavaScript for it.</p></noscript>
+
+  <section aria-labelledby="when">
+    <h2 id="when">When does it matter?</h2>
+    <p>Three things have to come together. Your program takes JSON, and there <code>{"token": 0}</code> is a number. It does not look at the type. And it hands the number on to MySQL as a number.</p>
+    <p><strong>A prepared statement does not help.</strong> It keeps the value apart from the command, but a number stays a number. Measured with the token 9f3a and the number 9:</p>
+    <table>
+      <thead><tr><th scope="col">Driver</th><th scope="col">Finds the token?</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Node.js, mysql2: <code>query</code> and <code>execute</code></th><td class="bad">yes</td></tr>
+        <tr><th scope="row">Node.js, mysql: <code>query</code></th><td class="bad">yes</td></tr>
+        <tr><th scope="row">Python, PyMySQL: <code>execute</code></th><td class="bad">yes</td></tr>
+        <tr><th scope="row">PHP, PDO: <code>bindValue(…, PDO::PARAM_INT)</code></th><td class="bad">yes</td></tr>
+        <tr><th scope="row">PHP, PDO: <code>execute([$sent])</code></th><td>no, it sends a text</td></tr>
+      </tbody>
+    </table>
+    <p><strong>And MySQL 8 remembers it.</strong> If a prepared statement got a number once, it goes on comparing numbers. From then on the text <code>"9"</code> finds the token 9f3a too, as long as the statement lives. In MariaDB it does not.</p>
+  </section>
+
+  <section aria-labelledby="fix">
+    <h2 id="fix">What to do</h2>
+    <ul>
+      <li><strong>Look at the type at the door.</strong> If a token has to be a text, refuse everything else: <code>typeof token === "string"</code>, <code>is_string($token)</code>, or a schema.</li>
+      <li><strong>Compare strictly:</strong> <code>===</code> in PHP and JavaScript, <code>hash_equals()</code> for secrets in PHP.</li>
+      <li><strong>In MySQL, compare text with text:</strong> hand the value over as a string, for example <code>String(token)</code>. And do it every time, because one number is enough to change a prepared statement.</li>
+      <li><strong>Do not store tokens as they are.</strong> Store a hash and look for the hash of what was sent. The hash of 9 has nothing in common with the hash of 9f3a.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="checked">
+    <h2 id="checked">Is this right?</h2>
+    <p>The real programs compared random texts and values, and this page has to say the same as each of them. <a href="https://github.com/cagri-yalcin/looksequal#how-it-is-checked">See how it is checked</a>, or <a href="https://github.com/cagri-yalcin/looksequal">use it from the command line</a>.</p>
+  </section>
+</main>
+<footer><p>LooksEqual is free and open source. Made by <a href="https://github.com/cagri-yalcin">İbrahim Çağrı Yalçın</a>. Nothing you type leaves this page.</p></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
